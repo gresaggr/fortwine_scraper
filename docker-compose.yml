@@ -1,0 +1,28 @@
+services:
+
+  # ── Ротатор прокси на базе Tor ──────────────────────────────────────────────
+  tor-proxy:
+    image: znoxx/tproxy
+    container_name: tor_proxy
+    restart: unless-stopped
+    environment:
+      # Число одновременных Tor-цепочек (= число прокси в пуле)
+      - TOR_INSTANCES=5
+    ports:
+      # Порт HAProxy, через который паук обращается к ротатору
+      - "9000:9000"
+
+  # ── Scrapy-паук ─────────────────────────────────────────────────────────────
+  scraper:
+    build: .
+    container_name: fortwine_scraper
+    restart: "no"
+    depends_on:
+      - tor-proxy
+    environment:
+      # Переопределяем адрес прокси внутри Docker-сети (имя сервиса = хост)
+      - ROTATING_PROXY_LIST=admin:admin@tor-proxy:9000
+    volumes:
+      # Результаты попадают в локальную папку ./output на хосте
+      - ./output:/app/output
+    command: ["scrapy", "crawl", "fortwine", "-o", "/app/output/wines.json"]
