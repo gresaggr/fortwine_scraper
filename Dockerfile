@@ -9,5 +9,5 @@ COPY . .
 
 RUN mkdir -p /app/output
 
-# По умолчанию запускаем паука; параметры можно переопределить при `docker run`
-CMD ["scrapy", "crawl", "fortwine", "-o", "/app/output/wines.json"]
+# РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ Р·Р°РїСѓСЃРєР°РµРј РїР°СѓРєР°; РїР°СЂР°РјРµС‚СЂС‹ РјРѕР¶РЅРѕ РїРµСЂРµРѕРїСЂРµРґРµР»РёС‚СЊ РїСЂРё `docker run`
+CMD ["scrapy", "crawl", "fortwine"]

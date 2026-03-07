@@ -1,5 +1,7 @@
-import re
 import logging
+import re
+from urllib.parse import urlsplit, urlunsplit
+
 from itemadapter import ItemAdapter
 from scrapy.exceptions import DropItem
 
@@ -7,11 +9,17 @@ from scrapy.exceptions import DropItem
 logger = logging.getLogger(__name__)
 
 
+def _canonicalize_url(url: str) -> str:
+    """Нормализует URL для стабильной дедупликации."""
+    parts = urlsplit(url.strip())
+    path = parts.path.rstrip("/") or "/"
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, "", ""))
+
+
 class DeduplicatePipeline:
     """Отбрасывает товары с уже встреченным URL."""
 
     def __init__(self):
-        # Множество URL, которые уже были обработаны
         self.seen_urls: set[str] = set()
 
     def process_item(self, item, spider):
@@ -21,40 +29,38 @@ class DeduplicatePipeline:
         if not url:
             raise DropItem("Товар без URL — пропускаем")
 
-        if url in self.seen_urls:
-            raise DropItem(f"Дубликат: {url}")
+        canonical_url = _canonicalize_url(url)
+        adapter["url"] = canonical_url
 
-        self.seen_urls.add(url)
+        if canonical_url in self.seen_urls:
+            raise DropItem(f"Дубликат: {canonical_url}")
+
+        self.seen_urls.add(canonical_url)
         return item
 
 
 class CleaningPipeline:
-    """Очищает и нормализует все текстовые поля."""
+    """Очищает и нормализует текстовые и числовые поля."""
 
-    # Допустимые коды валют
     VALID_CURRENCIES = {"RUB", "USD", "EUR"}
 
     def process_item(self, item, spider):
         adapter = ItemAdapter(item)
 
-        # Очищаем строковые поля от лишних пробелов и непечатаемых символов
         for field in ("name", "availability", "volume", "currency"):
             value = adapter.get(field)
             if isinstance(value, str):
                 adapter[field] = self._clean_str(value)
 
-        # Нормализуем валюту: приводим к верхнему регистру, фолбэк — RUB
         currency = adapter.get("currency") or "RUB"
         adapter["currency"] = currency.upper() if currency.upper() in self.VALID_CURRENCIES else "RUB"
 
-        # Убеждаемся, что min_order_qty — положительное целое
         min_qty = adapter.get("min_order_qty")
         try:
             adapter["min_order_qty"] = max(1, int(min_qty)) if min_qty is not None else 1
         except (ValueError, TypeError):
             adapter["min_order_qty"] = 1
 
-        # Убеждаемся, что price — float или None
         price = adapter.get("price")
         if price is not None:
             try:
@@ -66,15 +72,13 @@ class CleaningPipeline:
 
     @staticmethod
     def _clean_str(value: str) -> str:
-        """Убираем лишние пробелы и управляющие символы."""
-        value = re.sub(r"[\x00-\x1f\x7f]", "", value)  # управляющие символы
-        return " ".join(value.split())                   # нормализуем пробелы
+        value = re.sub(r"[\x00-\x1f\x7f]", "", value)
+        return " ".join(value.split())
 
 
 class ValidationPipeline:
     """Отбрасывает товары, не прошедшие минимальную валидацию."""
 
-    # Поля, обязательные для наличия непустого значения
     REQUIRED_FIELDS = ("name", "url", "price")
 
     def process_item(self, item, spider):
@@ -85,9 +89,9 @@ class ValidationPipeline:
             if value is None or (isinstance(value, str) and not value.strip()):
                 raise DropItem(f"Отсутствует обязательное поле '{field}': {adapter.get('url')}")
 
-        # Цена должна быть положительной
         price = adapter.get("price")
         if price is not None and price <= 0:
             raise DropItem(f"Некорректная цена ({price}): {adapter.get('url')}")
 
         return item
+
